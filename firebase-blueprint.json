@@ -1,0 +1,185 @@
+{
+  "entities": {
+    "Profile": {
+      "title": "User Profile Page",
+      "description": "Public or private customizable profile hosted under rip.ilrksy.com/{handle}",
+      "type": "object",
+      "properties": {
+        "handle": { "type": "string", "maxLength": 24, "pattern": "^[a-z0-9_-]{2,24}$" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "isPublic": { "type": "boolean" },
+        "uidNumber": { "type": "number" },
+        "displayName": { "type": "string", "maxLength": 64 },
+        "tagline": { "type": "string", "maxLength": 120 },
+        "bio": { "type": "string", "maxLength": 420 },
+        "readmeMarkdown": { "type": "string", "maxLength": 2000 },
+        "location": { "type": "string", "maxLength": 64 },
+        "company": { "type": "string", "maxLength": 64 },
+        "githubUsername": { "type": "string", "maxLength": 40 },
+        "statusEmoji": { "type": "string", "maxLength": 8 },
+        "statusText": { "type": "string", "maxLength": 64 },
+        "avatarUrl": { "type": "string", "maxLength": 512 },
+        "bannerUrl": { "type": "string", "maxLength": 512 },
+        "avatarBorderId": { "type": "string", "maxLength": 48 },
+        "themeId": { "type": "string", "maxLength": 32 },
+        "layoutMode": { "type": "string", "maxLength": 32 },
+        "cardOpacity": { "type": "number" },
+        "cardBlur": { "type": "number" },
+        "borderRadius": { "type": "number" },
+        "fontFamily": { "type": "string", "maxLength": 24 },
+        "usernameEffect": { "type": "string", "maxLength": 24 },
+        "bgEffect": { "type": "string", "maxLength": 24 },
+        "cursorEffect": { "type": "string", "maxLength": 24 },
+        "overlayEffect": { "type": "string", "maxLength": 24 },
+        "tiltEnabled": { "type": "boolean" },
+        "animatedTitle": { "type": "boolean" },
+        "enterScreenEnabled": { "type": "boolean" },
+        "enterScreenText": { "type": "string", "maxLength": 80 },
+        "audioEnabled": { "type": "boolean" },
+        "audioTrackId": { "type": "string", "maxLength": 32 },
+        "audioTitle": { "type": "string", "maxLength": 80 },
+        "audioArtist": { "type": "string", "maxLength": 80 },
+        "audioUrl": { "type": "string", "maxLength": 512 },
+        "badges": { "type": "array" },
+        "skills": { "type": "array" },
+        "links": { "type": "array" },
+        "linkClicks": { "type": "object" },
+        "pinnedRepos": { "type": "array" },
+        "discordPresence": { "type": "object" },
+        "contributionSeed": { "type": "number" },
+        "customCss": { "type": "string", "maxLength": 2000 },
+        "views": { "type": "number" },
+        "kudos": { "type": "number" },
+        "totalClicks": { "type": "number" },
+        "createdAt": { "type": "timestamp" },
+        "updatedAt": { "type": "timestamp" }
+      },
+      "required": [
+        "handle",
+        "ownerId",
+        "isPublic",
+        "displayName",
+        "themeId",
+        "layoutMode",
+        "avatarBorderId",
+        "views",
+        "kudos",
+        "totalClicks",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AvatarBorder": {
+      "title": "Premium Avatar Border Catalog Item",
+      "description": "Server-managed collectible animated avatar frame available for purchase or via subscription",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 48 },
+        "name": { "type": "string", "maxLength": 64 },
+        "nameMs": { "type": "string", "maxLength": 64 },
+        "description": { "type": "string", "maxLength": 240 },
+        "descriptionMs": { "type": "string", "maxLength": 240 },
+        "rarity": { "type": "string", "maxLength": 24 },
+        "priceCoins": { "type": "number" },
+        "priceMyr": { "type": "number" },
+        "includedInPlans": { "type": "array" },
+        "accentHex": { "type": "string", "maxLength": 16 },
+        "sortOrder": { "type": "number" }
+      },
+      "required": ["id", "name", "rarity", "priceCoins", "priceMyr", "sortOrder"]
+    },
+    "SubscriptionPlan": {
+      "title": "Subscription Plan Tier",
+      "description": "Server-managed membership plan defining limits, discounts, and exclusive unlocks",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 32 },
+        "name": { "type": "string", "maxLength": 48 },
+        "badgeLabel": { "type": "string", "maxLength": 32 },
+        "priceMonthlyMyr": { "type": "number" },
+        "priceYearlyMyr": { "type": "number" },
+        "isLifetime": { "type": "boolean" },
+        "borderDiscountPct": { "type": "number" },
+        "bonusCoins": { "type": "number" },
+        "maxLinks": { "type": "number" },
+        "maxPinnedRepos": { "type": "number" },
+        "customCssAllowed": { "type": "boolean" },
+        "unlocksAllBorders": { "type": "boolean" },
+        "sortOrder": { "type": "number" }
+      },
+      "required": ["id", "name", "priceMonthlyMyr", "priceYearlyMyr", "sortOrder"]
+    },
+    "UserEntitlement": {
+      "title": "User Wallet & Entitlements",
+      "description": "Server-owned balance, active subscription, owned borders, and redeemed promo codes",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "coins": { "type": "number" },
+        "planId": { "type": "string", "maxLength": 32 },
+        "billingCycle": { "type": "string", "maxLength": 16 },
+        "ownedBorderIds": { "type": "array" },
+        "unlockedBadges": { "type": "array" },
+        "redeemedPromos": { "type": "array" },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["ownerId", "coins", "planId", "ownedBorderIds", "unlockedBadges", "updatedAt"]
+    },
+    "OrderRecord": {
+      "title": "Purchase & Subscription Receipt",
+      "description": "Immutable server-written transaction history entry for borders, subscriptions, and credits",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "kind": { "type": "string", "maxLength": 24 },
+        "itemId": { "type": "string", "maxLength": 64 },
+        "itemName": { "type": "string", "maxLength": 96 },
+        "coinsDelta": { "type": "number" },
+        "amountMyr": { "type": "number" },
+        "status": { "type": "string", "maxLength": 24 },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["ownerId", "kind", "itemId", "itemName", "coinsDelta", "status", "createdAt"]
+    },
+    "GuestbookEntry": {
+      "title": "Profile Guestbook Note",
+      "description": "Signed-in visitor note displayed on a public profile page",
+      "type": "object",
+      "properties": {
+        "handle": { "type": "string", "maxLength": 24, "pattern": "^[a-z0-9_-]{2,24}$" },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 64 },
+        "authorAvatar": { "type": "string", "maxLength": 512 },
+        "message": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "timestamp" }
+      },
+      "required": ["handle", "authorId", "authorName", "message", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/profiles/{handle}": {
+      "schema": "Profile",
+      "description": "Customizable rip.ilrksy.com/{handle} user profiles"
+    },
+    "/profiles/{handle}/guestbook/{entryId}": {
+      "schema": "GuestbookEntry",
+      "description": "Visibility-scoped guestbook notes written by signed-in visitors on a user profile"
+    },
+    "/borders/{borderId}": {
+      "schema": "AvatarBorder",
+      "description": "Catalog of 16 purchasable animated avatar borders"
+    },
+    "/plans/{planId}": {
+      "schema": "SubscriptionPlan",
+      "description": "Catalog of membership subscription tiers"
+    },
+    "/entitlements/{userId}": {
+      "schema": "UserEntitlement",
+      "description": "Per-user coin balance, owned borders, unlocked badges, and active plan"
+    },
+    "/orders/{orderId}": {
+      "schema": "OrderRecord",
+      "description": "Immutable per-user transaction and subscription receipts"
+    }
+  }
+}

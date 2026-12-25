@@ -1,0 +1,359 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection profiles (ID: lowercase handle ^[a-z0-9_-]{2,24}$):
+//     handle: string (required, immutable, matches doc ID), ownerId: string (required, immutable, == auth.uid on create),
+//     isPublic: bool (required), uidNumber: int (optional, immutable once set, >= 100 on client create),
+//     displayName: string (1..64), tagline: string (<= 120), bio: string (<= 420), readmeMarkdown: string (<= 2000),
+//     location: string (<= 64), company: string (<= 64), githubUsername: string (<= 40), statusEmoji: string (<= 8),
+//     statusText: string (<= 64), avatarUrl: string (<= 512, safe asset or HTTPS), bannerUrl: string (<= 512, safe asset or HTTPS),
+//     avatarBorderId: string (<= 48, verified in entitlements), themeId: enum string, layoutMode: enum string,
+//     cardOpacity: int (40..100), cardBlur: int (0..24), borderRadius: int (4..28), fontFamily: enum string,
+//     usernameEffect: enum string, bgEffect: enum string, cursorEffect: enum string, overlayEffect: enum string,
+//     tiltEnabled: bool, animatedTitle: bool, enterScreenEnabled: bool, enterScreenText: string (<= 80),
+//     audioEnabled: bool, audioTrackId: string (<= 32), audioTitle: string (<= 80), audioArtist: string (<= 80),
+//     audioUrl: string (<= 512, HTTPS), badges: list (<= 10, unique, unlocked in entitlements),
+//     skills: list of strings (<= 16, total chars <= 640), links: list of validated link maps (<= 16, no clicks field),
+//     linkClicks: server-owned map (empty on create, immutable on client update),
+//     pinnedRepos: list of validated repo maps (<= 6), discordPresence: map (<= 5 keys), contributionSeed: int (1..9999999),
+//     customCss: string (<= 2000, Pro/OG only), views: int (server-owned), kudos: int (server-owned),
+//     totalClicks: int (server-owned), createdAt: timestamp (== request.time on create, immutable), updatedAt: timestamp (== request.time).
+// - Subcollection profiles/{handle}/guestbook/{entryId}:
+//     handle: string (== parent handle), authorId: string (== auth.uid), authorName: string (1..64),
+//     authorAvatar: string (<= 512, safe media URL), message: string (1..240), createdAt: timestamp (== request.time).
+// - Collection borders (ID: borderId): server-managed public catalog of 16 purchasable animated avatar borders.
+// - Collection plans (ID: planId): server-managed public catalog of subscription plans.
+// - Collection entitlements (ID: userId): server-managed private wallet (coins, planId, ownedBorderIds, unlockedBadges, redeemedPromos).
+// - Collection orders (ID: orderId): server-managed immutable purchase/subscription receipts scoped by ownerId.
+//
+// Access Matrix:
+// - profiles: get -> public if isPublic == true, or authenticated for unclaimed availability check / owner;
+//             list -> public where isPublic == true, or owner where ownerId == auth.uid;
+//             create -> authenticated owner (ownerId == auth.uid, handle == docId, non-reserved, uidNumber >= 100, views/kudos/totalClicks == 0, linkClicks empty, createdAt/updatedAt == request.time);
+//             update -> owner only (immutable handle/ownerId/uidNumber/views/kudos/totalClicks/linkClicks/createdAt, updatedAt == request.time, verified border/badges/CSS);
+//             delete -> owner only.
+// - profiles/{handle}/guestbook: get -> author (if exists) or parent profile is public or parent profile owner;
+//             list -> parent profile exists and is public or caller is parent profile owner;
+//             create -> authenticated author targeting an existing public parent profile OR own private profile (handle == parent handle, createdAt == request.time);
+//             update -> false; delete -> note author or parent profile owner.
+// - borders, plans: get/list -> public read-only storefront catalog; create/update/delete -> server Admin SDK only (false).
+// - entitlements: get -> owner only (isOwner(userId)); list/create/update/delete -> false (server Admin SDK only).
+// - orders: get/list -> owner only (resource != null on get, resource.data.ownerId == auth.uid); create/update/delete -> false (server Admin SDK only).
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidMediaUrl(url) {
+      return url is string
+        && url.size() <= 512
+        && (url == ''
+            || (url.matches('^/assets/[a-zA-Z0-9_/-]+[.](jpg|jpeg|png|webp|gif|svg)$') && !url.matches('.*[.][.].*'))
+            || url.matches('^https://[^\\s"\'()<>]+$'));
+    }
+
+    function isValidOptionalHttpsUrl(url) {
+      return url is string && url.size() <= 512 && (url == '' || url.matches('^https://[^\\s"\'()<>]+$'));
+    }
+
+    function isValidHandle(handle) {
+      return handle is string
+        && handle.matches('^[a-z0-9_-]{2,24}$')
+        && !(handle in ['api', 'studio', 'shop', 'borders', 'plans', 'pricing', 'explore', 'login', 'signup', 'settings', 'admin', 'assets']);
+    }
+
+    function ownsAvatarBorder(borderId) {
+      return borderId in ['classic_ring', 'github_pulse']
+        || (exists(/databases/$(database)/documents/entitlements/$(request.auth.uid))
+            && borderId in get(/databases/$(database)/documents/entitlements/$(request.auth.uid)).data.get('ownedBorderIds', []));
+    }
+
+    function hasUnlockedBadges(badges) {
+      return badges.size() == 0
+        || badges.toSet().hasOnly(['early_supporter'])
+        || (exists(/databases/$(database)/documents/entitlements/$(request.auth.uid))
+            && badges.toSet().hasOnly(
+              get(/databases/$(database)/documents/entitlements/$(request.auth.uid)).data.get('unlockedBadges', ['early_supporter']).concat(['early_supporter'])
+            ));
+    }
+
+    function canUseCustomCss(css) {
+      return css == ''
+        || (exists(/databases/$(database)/documents/entitlements/$(request.auth.uid))
+            && get(/databases/$(database)/documents/entitlements/$(request.auth.uid)).data.get('planId', 'starter_free') in ['pro_creator', 'og_lifetime']);
+    }
+
+    function isValidDiscordPresence(dp) {
+      let k = dp.keys();
+      return dp is map
+        && k.hasOnly(['enabled', 'username', 'status', 'activity', 'details'])
+        && dp.get('enabled', false) is bool
+        && dp.get('username', '') is string && dp.get('username', '').size() <= 64
+        && dp.get('status', 'online') in ['online', 'idle', 'dnd', 'offline']
+        && dp.get('activity', '') is string && dp.get('activity', '').size() <= 80
+        && dp.get('details', '') is string && dp.get('details', '').size() <= 120;
+    }
+
+    function isValidRepo(r) {
+      let k = r.keys();
+      let u = r.url;
+      return r is map
+        && k.hasAll(['name', 'description', 'language', 'languageColor', 'stars', 'forks', 'url'])
+        && k.hasOnly(['name', 'description', 'language', 'languageColor', 'stars', 'forks', 'url'])
+        && r.name is string && r.name.size() <= 60
+        && r.description is string && r.description.size() <= 160
+        && r.language is string && r.language.size() <= 28
+        && r.languageColor is string && r.languageColor.size() <= 16
+        && r.stars is int && r.stars >= 0 && r.stars <= 10000000
+        && r.forks is int && r.forks >= 0 && r.forks <= 10000000
+        && u is string && u.size() <= 300 && u.matches('^https://[^\\s"\'()<>]+$');
+    }
+
+    function areValidRepos(repos) {
+      let n = repos.size();
+      return repos is list && n <= 6
+        && (n <= 0 || isValidRepo(repos[0]))
+        && (n <= 1 || isValidRepo(repos[1]))
+        && (n <= 2 || isValidRepo(repos[2]))
+        && (n <= 3 || isValidRepo(repos[3]))
+        && (n <= 4 || isValidRepo(repos[4]))
+        && (n <= 5 || isValidRepo(repos[5]));
+    }
+
+    function isValidLink(l) {
+      let k = l.keys();
+      let sub = l.get('sublabel', '');
+      let u = l.url;
+      return l is map
+        && k.hasAll(['id', 'platform', 'label', 'url'])
+        && k.hasOnly(['id', 'platform', 'label', 'sublabel', 'url'])
+        && l.id is string && l.id.size() <= 32
+        && l.platform is string && l.platform.size() <= 24
+        && l.label is string && l.label.size() <= 60
+        && sub is string && sub.size() <= 80
+        && u is string && u.size() <= 300 && u.matches('^https://[^\\s"\'()<>]+$');
+    }
+
+    function areValidLinksA(links, n) {
+      return (n <= 0 || isValidLink(links[0]))
+        && (n <= 1 || isValidLink(links[1]))
+        && (n <= 2 || isValidLink(links[2]))
+        && (n <= 3 || isValidLink(links[3]))
+        && (n <= 4 || isValidLink(links[4]))
+        && (n <= 5 || isValidLink(links[5]))
+        && (n <= 6 || isValidLink(links[6]))
+        && (n <= 7 || isValidLink(links[7]));
+    }
+
+    function areValidLinksB(links, n) {
+      return (n <= 8 || isValidLink(links[8]))
+        && (n <= 9 || isValidLink(links[9]))
+        && (n <= 10 || isValidLink(links[10]))
+        && (n <= 11 || isValidLink(links[11]))
+        && (n <= 12 || isValidLink(links[12]))
+        && (n <= 13 || isValidLink(links[13]))
+        && (n <= 14 || isValidLink(links[14]))
+        && (n <= 15 || isValidLink(links[15]));
+    }
+
+    function areValidLinks(links) {
+      let n = links.size();
+      return links is list && n <= 16
+        && areValidLinksA(links, n)
+        && areValidLinksB(links, n);
+    }
+
+    function isValidProfileCore(data) {
+      return hasRequiredFields([
+          'handle', 'ownerId', 'isPublic', 'displayName', 'themeId',
+          'layoutMode', 'avatarBorderId', 'views', 'kudos', 'totalClicks',
+          'createdAt', 'updatedAt'
+        ])
+        && hasOnlyAllowedFields([
+          'handle', 'ownerId', 'isPublic', 'uidNumber', 'displayName', 'tagline', 'bio',
+          'readmeMarkdown', 'location', 'company', 'githubUsername',
+          'statusEmoji', 'statusText', 'avatarUrl', 'bannerUrl', 'avatarBorderId',
+          'themeId', 'layoutMode', 'cardOpacity', 'cardBlur', 'borderRadius',
+          'fontFamily', 'usernameEffect', 'bgEffect', 'cursorEffect',
+          'overlayEffect', 'tiltEnabled', 'animatedTitle',
+          'enterScreenEnabled', 'enterScreenText', 'audioEnabled', 'audioTrackId',
+          'audioTitle', 'audioArtist', 'audioUrl', 'badges', 'skills', 'links',
+          'linkClicks', 'pinnedRepos', 'discordPresence', 'contributionSeed',
+          'customCss', 'views', 'kudos', 'totalClicks', 'createdAt', 'updatedAt'
+        ])
+        && isValidHandle(data.handle)
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.isPublic is bool
+        && (!('uidNumber' in data) || (data.uidNumber is int && data.uidNumber >= 1 && data.uidNumber <= 999999))
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 64
+        && data.get('tagline', '') is string && data.get('tagline', '').size() <= 120
+        && data.get('bio', '') is string && data.get('bio', '').size() <= 420
+        && data.get('readmeMarkdown', '') is string && data.get('readmeMarkdown', '').size() <= 2000
+        && data.get('location', '') is string && data.get('location', '').size() <= 64
+        && data.get('company', '') is string && data.get('company', '').size() <= 64
+        && data.get('githubUsername', '') is string && data.get('githubUsername', '').size() <= 40
+        && data.get('statusEmoji', '') is string && data.get('statusEmoji', '').size() <= 8
+        && data.get('statusText', '') is string && data.get('statusText', '').size() <= 64;
+    }
+
+    function isValidProfileVisuals(data) {
+      let op = data.get('cardOpacity', 80);
+      let bl = data.get('cardBlur', 16);
+      let br = data.get('borderRadius', 18);
+      return isValidMediaUrl(data.get('avatarUrl', ''))
+        && isValidMediaUrl(data.get('bannerUrl', ''))
+        && data.avatarBorderId is string && data.avatarBorderId.size() >= 1 && data.avatarBorderId.size() <= 48
+        && data.themeId in [
+          'github-dark', 'github-light', 'obsidian-noir', 'terminal-matrix',
+          'nord-frost', 'amber-forge', 'alabaster-editorial', 'sakura-paper'
+        ]
+        && data.layoutMode in ['github_bento', 'centered_glass', 'terminal_cli', 'editorial_split']
+        && op is int && op >= 40 && op <= 100
+        && bl is int && bl >= 0 && bl <= 24
+        && br is int && br >= 4 && br <= 28
+        && data.get('fontFamily', 'inter') in ['inter', 'jetbrains', 'space', 'serif']
+        && data.get('usernameEffect', 'none') in ['none', 'sparkle', 'shimmer', 'typewriter', 'glitch', 'glow_ice', 'rainbow']
+        && data.get('bgEffect', 'none') in ['none', 'stars', 'snow', 'rain', 'fireflies', 'embers', 'matrix', 'constellation']
+        && data.get('cursorEffect', 'none') in ['none', 'ring', 'sparkles', 'trail', 'crosshair']
+        && data.get('overlayEffect', 'none') in ['none', 'grain', 'scanlines', 'vignette']
+        && data.get('tiltEnabled', true) is bool
+        && data.get('animatedTitle', false) is bool
+        && data.get('enterScreenEnabled', false) is bool
+        && data.get('enterScreenText', '') is string && data.get('enterScreenText', '').size() <= 80
+        && data.get('audioEnabled', false) is bool
+        && data.get('audioTrackId', 'midnight_rain') is string && data.get('audioTrackId', 'midnight_rain').size() <= 32
+        && data.get('audioTitle', '') is string && data.get('audioTitle', '').size() <= 80
+        && data.get('audioArtist', '') is string && data.get('audioArtist', '').size() <= 80
+        && isValidOptionalHttpsUrl(data.get('audioUrl', ''));
+    }
+
+    function isValidProfileCollections(data) {
+      let b = data.get('badges', []);
+      let sk = data.get('skills', []);
+      let seed = data.get('contributionSeed', 1000);
+      return b is list && b.size() <= 10 && b.size() == b.toSet().size()
+        && sk is list && sk.size() <= 16 && (sk.size() == 0 || sk.join('').size() <= 640)
+        && areValidLinks(data.get('links', []))
+        && (!('linkClicks' in data) || data.linkClicks is map)
+        && areValidRepos(data.get('pinnedRepos', []))
+        && (!('discordPresence' in data) || isValidDiscordPresence(data.discordPresence))
+        && seed is int && seed >= 1 && seed <= 9999999
+        && data.get('customCss', '') is string && data.get('customCss', '').size() <= 2000
+        && data.views is int && data.views >= 0
+        && data.kudos is int && data.kudos >= 0
+        && data.totalClicks is int && data.totalClicks >= 0;
+    }
+
+    function isValidProfile(data) {
+      return isValidProfileCore(data)
+        && isValidProfileVisuals(data)
+        && isValidProfileCollections(data);
+    }
+
+    function isValidGuestbookEntry(data, handle) {
+      return hasRequiredFields(['handle', 'authorId', 'authorName', 'message', 'createdAt'])
+        && hasOnlyAllowedFields(['handle', 'authorId', 'authorName', 'authorAvatar', 'message', 'createdAt'])
+        && data.handle == handle
+        && isValidHandle(data.handle)
+        && data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 64
+        && isValidMediaUrl(data.get('authorAvatar', ''))
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 240
+        && data.createdAt == request.time;
+    }
+
+    match /profiles/{handle} {
+      allow get: if (resource != null && resource.data.isPublic == true)
+        || (isAuthenticated() && (resource == null || resource.data.ownerId == request.auth.uid));
+      allow list: if resource.data.isPublic == true
+        || (isAuthenticated() && resource.data.ownerId == request.auth.uid);
+      allow create: if isAuthenticated()
+        && isValidHandle(handle)
+        && request.resource.data.handle == handle
+        && request.resource.data.ownerId == request.auth.uid
+        && (!('uidNumber' in request.resource.data) || request.resource.data.uidNumber >= 100)
+        && (!('linkClicks' in request.resource.data) || request.resource.data.linkClicks.size() == 0)
+        && request.resource.data.views == 0
+        && request.resource.data.kudos == 0
+        && request.resource.data.totalClicks == 0
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && isValidProfile(request.resource.data)
+        && ownsAvatarBorder(request.resource.data.avatarBorderId)
+        && hasUnlockedBadges(request.resource.data.get('badges', []))
+        && canUseCustomCss(request.resource.data.get('customCss', ''));
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged(['handle', 'ownerId', 'views', 'kudos', 'totalClicks', 'linkClicks', 'createdAt'])
+        && request.resource.data.updatedAt == request.time
+        && ((!('uidNumber' in resource.data) && (!('uidNumber' in request.resource.data) || request.resource.data.uidNumber >= 100))
+            || ('uidNumber' in resource.data && 'uidNumber' in request.resource.data && request.resource.data.uidNumber == resource.data.uidNumber))
+        && isValidProfile(request.resource.data)
+        && ownsAvatarBorder(request.resource.data.avatarBorderId)
+        && hasUnlockedBadges(request.resource.data.get('badges', []))
+        && canUseCustomCss(request.resource.data.get('customCss', ''));
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+
+      match /guestbook/{entryId} {
+        allow get: if (isAuthenticated() && resource != null && resource.data.authorId == request.auth.uid)
+          || (exists(/databases/$(database)/documents/profiles/$(handle))
+              && (get(/databases/$(database)/documents/profiles/$(handle)).data.isPublic == true
+                  || (isAuthenticated() && get(/databases/$(database)/documents/profiles/$(handle)).data.ownerId == request.auth.uid)));
+        allow list: if exists(/databases/$(database)/documents/profiles/$(handle))
+          && (get(/databases/$(database)/documents/profiles/$(handle)).data.isPublic == true
+              || (isAuthenticated() && get(/databases/$(database)/documents/profiles/$(handle)).data.ownerId == request.auth.uid));
+        allow create: if isAuthenticated()
+          && request.resource.data.authorId == request.auth.uid
+          && isValidGuestbookEntry(request.resource.data, handle)
+          && exists(/databases/$(database)/documents/profiles/$(handle))
+          && (get(/databases/$(database)/documents/profiles/$(handle)).data.isPublic == true
+              || get(/databases/$(database)/documents/profiles/$(handle)).data.ownerId == request.auth.uid);
+        allow update: if false;
+        allow delete: if isAuthenticated()
+          && (resource.data.authorId == request.auth.uid
+              || (exists(/databases/$(database)/documents/profiles/$(handle))
+                  && get(/databases/$(database)/documents/profiles/$(handle)).data.ownerId == request.auth.uid));
+      }
+    }
+
+    match /borders/{borderId} {
+      allow get, list: if true;
+      allow create, update, delete: if false;
+    }
+
+    match /plans/{planId} {
+      allow get, list: if true;
+      allow create, update, delete: if false;
+    }
+
+    match /entitlements/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    match /orders/{orderId} {
+      allow get: if isAuthenticated() && resource != null && resource.data.ownerId == request.auth.uid;
+      allow list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create, update, delete: if false;
+    }
+  }
+}
