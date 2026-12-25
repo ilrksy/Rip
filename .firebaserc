@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "company-nucleus-stpdm",
+    "production": "company-nucleus-stpdm"
+  }
+}
