@@ -260,7 +260,7 @@ export const DEFAULT_PLANS: SubscriptionPlan[] = [
     isLifetime: false,
     borderDiscountPct: 15,
     bonusCoins: 500,
-    maxLinks: 16,
+    maxLinks: 20,
     maxPinnedRepos: 4,
     customCssAllowed: false,
     unlocksAllBorders: false,

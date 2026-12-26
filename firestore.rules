@@ -6,6 +6,7 @@ rules_version = '2';
 //     isPublic: bool (required), uidNumber: int (optional, immutable once set, >= 100 on client create),
 //     displayName: string (1..64), tagline: string (<= 120), bio: string (<= 420), readmeMarkdown: string (<= 2000),
 //     location: string (<= 64), company: string (<= 64), githubUsername: string (<= 40), statusEmoji: string (<= 8),
+//     story: optional serialized public settings (<= 60000 characters),
 //     statusText: string (<= 64), avatarUrl: string (<= 512, safe asset or HTTPS), bannerUrl: string (<= 512, safe asset or HTTPS),
 //     avatarBorderId: string (<= 48, verified in entitlements), themeId: enum string, layoutMode: enum string,
 //     cardOpacity: int (40..100), cardBlur: int (0..24), borderRadius: int (4..28), fontFamily: enum string,
@@ -13,7 +14,7 @@ rules_version = '2';
 //     tiltEnabled: bool, animatedTitle: bool, enterScreenEnabled: bool, enterScreenText: string (<= 80),
 //     audioEnabled: bool, audioTrackId: string (<= 32), audioTitle: string (<= 80), audioArtist: string (<= 80),
 //     audioUrl: string (<= 512, HTTPS), badges: list (<= 10, unique, unlocked in entitlements),
-//     skills: list of strings (<= 16, total chars <= 640), links: list of validated link maps (<= 16, no clicks field),
+//     skills: list of strings (<= 16, total chars <= 640), links: list of validated link maps (<= 20, no clicks field),
 //     linkClicks: server-owned map (empty on create, immutable on client update),
 //     pinnedRepos: list of validated repo maps (<= 6), discordPresence: map (<= 5 keys), contributionSeed: int (1..9999999),
 //     customCss: string (<= 2000, Pro/OG only), views: int (server-owned), kudos: int (server-owned),
@@ -34,7 +35,7 @@ rules_version = '2';
 //             delete -> owner only.
 // - profiles/{handle}/guestbook: get -> author (if exists) or parent profile is public or parent profile owner;
 //             list -> parent profile exists and is public or caller is parent profile owner;
-//             create -> authenticated author targeting an existing public parent profile OR own private profile (handle == parent handle, createdAt == request.time);
+//             create -> server after authentication and rate limiting for public profiles;
 //             update -> false; delete -> note author or parent profile owner.
 // - borders, plans: get/list -> public read-only storefront catalog; create/update/delete -> server Admin SDK only (false).
 // - entitlements: get -> owner only (isOwner(userId)); list/create/update/delete -> false (server Admin SDK only).
@@ -98,7 +99,8 @@ service cloud.firestore {
     function canUseCustomCss(css) {
       return css == ''
         || (exists(/databases/$(database)/documents/entitlements/$(request.auth.uid))
-            && get(/databases/$(database)/documents/entitlements/$(request.auth.uid)).data.get('planId', 'starter_free') in ['pro_creator', 'og_lifetime']);
+            && (get(/databases/$(database)/documents/entitlements/$(request.auth.uid)).data.get('planId', 'starter_free') in ['pro_creator', 'og_lifetime']
+              || get(/databases/$(database)/documents/entitlements/$(request.auth.uid)).data.get('trialUntil', 0) > request.time.toMillis()));
     }
 
     function isValidDiscordPresence(dp) {
@@ -171,12 +173,16 @@ service cloud.firestore {
         && (n <= 12 || isValidLink(links[12]))
         && (n <= 13 || isValidLink(links[13]))
         && (n <= 14 || isValidLink(links[14]))
-        && (n <= 15 || isValidLink(links[15]));
+        && (n <= 15 || isValidLink(links[15]))
+        && (n <= 16 || isValidLink(links[16]))
+        && (n <= 17 || isValidLink(links[17]))
+        && (n <= 18 || isValidLink(links[18]))
+        && (n <= 19 || isValidLink(links[19]));
     }
 
     function areValidLinks(links) {
       let n = links.size();
-      return links is list && n <= 16
+      return links is list && n <= 20
         && areValidLinksA(links, n)
         && areValidLinksB(links, n);
     }
@@ -191,17 +197,18 @@ service cloud.firestore {
           'handle', 'ownerId', 'isPublic', 'uidNumber', 'displayName', 'tagline', 'bio',
           'readmeMarkdown', 'location', 'company', 'githubUsername',
           'statusEmoji', 'statusText', 'avatarUrl', 'bannerUrl', 'avatarBorderId',
-          'themeId', 'layoutMode', 'cardOpacity', 'cardBlur', 'borderRadius',
+          'themeId', 'layoutMode', 'sceneId', 'cardOpacity', 'cardBlur', 'borderRadius',
           'fontFamily', 'usernameEffect', 'bgEffect', 'cursorEffect',
           'overlayEffect', 'tiltEnabled', 'animatedTitle',
           'enterScreenEnabled', 'enterScreenText', 'audioEnabled', 'audioTrackId',
           'audioTitle', 'audioArtist', 'audioUrl', 'badges', 'skills', 'links',
           'linkClicks', 'pinnedRepos', 'discordPresence', 'contributionSeed',
-          'customCss', 'views', 'kudos', 'totalClicks', 'createdAt', 'updatedAt'
+          'story', 'customCss', 'views', 'kudos', 'totalClicks', 'createdAt', 'updatedAt'
         ])
         && isValidHandle(data.handle)
         && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
         && data.isPublic is bool
+        && data.get('story', '') is string && data.get('story', '').size() <= 60000
         && (!('uidNumber' in data) || (data.uidNumber is int && data.uidNumber >= 1 && data.uidNumber <= 999999))
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 64
         && data.get('tagline', '') is string && data.get('tagline', '').size() <= 120
@@ -226,6 +233,7 @@ service cloud.firestore {
           'nord-frost', 'amber-forge', 'alabaster-editorial', 'sakura-paper'
         ]
         && data.layoutMode in ['github_bento', 'centered_glass', 'terminal_cli', 'editorial_split']
+        && data.get('sceneId', 'none') in ['none', 'maple', 'sky', 'winter', 'onyx', 'fog', 'cloud', 'night', 'roses']
         && op is int && op >= 40 && op <= 100
         && bl is int && bl >= 0 && bl <= 24
         && br is int && br >= 4 && br <= 28
@@ -233,7 +241,7 @@ service cloud.firestore {
         && data.get('usernameEffect', 'none') in ['none', 'sparkle', 'shimmer', 'typewriter', 'glitch', 'glow_ice', 'rainbow']
         && data.get('bgEffect', 'none') in ['none', 'stars', 'snow', 'rain', 'fireflies', 'embers', 'matrix', 'constellation']
         && data.get('cursorEffect', 'none') in ['none', 'ring', 'sparkles', 'trail', 'crosshair']
-        && data.get('overlayEffect', 'none') in ['none', 'grain', 'scanlines', 'vignette']
+        && data.get('overlayEffect', 'none') in ['none', 'grain', 'scanlines', 'vignette', 'aurora', 'light_leak', 'silver']
         && data.get('tiltEnabled', true) is bool
         && data.get('animatedTitle', false) is bool
         && data.get('enterScreenEnabled', false) is bool
@@ -266,18 +274,6 @@ service cloud.firestore {
       return isValidProfileCore(data)
         && isValidProfileVisuals(data)
         && isValidProfileCollections(data);
-    }
-
-    function isValidGuestbookEntry(data, handle) {
-      return hasRequiredFields(['handle', 'authorId', 'authorName', 'message', 'createdAt'])
-        && hasOnlyAllowedFields(['handle', 'authorId', 'authorName', 'authorAvatar', 'message', 'createdAt'])
-        && data.handle == handle
-        && isValidHandle(data.handle)
-        && data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128
-        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 64
-        && isValidMediaUrl(data.get('authorAvatar', ''))
-        && data.message is string && data.message.size() >= 1 && data.message.size() <= 240
-        && data.createdAt == request.time;
     }
 
     match /profiles/{handle} {
@@ -320,12 +316,8 @@ service cloud.firestore {
         allow list: if exists(/databases/$(database)/documents/profiles/$(handle))
           && (get(/databases/$(database)/documents/profiles/$(handle)).data.isPublic == true
               || (isAuthenticated() && get(/databases/$(database)/documents/profiles/$(handle)).data.ownerId == request.auth.uid));
-        allow create: if isAuthenticated()
-          && request.resource.data.authorId == request.auth.uid
-          && isValidGuestbookEntry(request.resource.data, handle)
-          && exists(/databases/$(database)/documents/profiles/$(handle))
-          && (get(/databases/$(database)/documents/profiles/$(handle)).data.isPublic == true
-              || get(/databases/$(database)/documents/profiles/$(handle)).data.ownerId == request.auth.uid);
+        // Only the authenticated, rate-limited server endpoint creates comments.
+        allow create: if false;
         allow update: if false;
         allow delete: if isAuthenticated()
           && (resource.data.authorId == request.auth.uid

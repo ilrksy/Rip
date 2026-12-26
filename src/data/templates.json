@@ -1,0 +1,78 @@
+[
+  {
+    "id": "rez",
+    "name": "Mono Glow",
+    "color": "#ececf4",
+    "avatar": "rez",
+    "image": "obsidian",
+    "style": {
+      "themeId": "obsidian-noir",
+      "layoutMode": "centered_glass",
+      "cardOpacity": 74,
+      "cardBlur": 18,
+      "borderRadius": 22,
+      "fontFamily": "inter",
+      "usernameEffect": "shimmer",
+      "bgEffect": "snow",
+      "cursorEffect": "sparkles",
+      "overlayEffect": "grain"
+    }
+  },
+  {
+    "id": "777",
+    "name": "Hujan 777",
+    "color": "#ffdabb",
+    "avatar": "nova",
+    "image": "kyoto",
+    "style": {
+      "themeId": "obsidian-noir",
+      "layoutMode": "centered_glass",
+      "cardOpacity": 81,
+      "cardBlur": 24,
+      "borderRadius": 22,
+      "fontFamily": "inter",
+      "usernameEffect": "shimmer",
+      "bgEffect": "rain",
+      "cursorEffect": "trail",
+      "overlayEffect": "vignette"
+    }
+  },
+  {
+    "id": "kev",
+    "name": "Silver Lake",
+    "color": "#d9d9dc",
+    "avatar": "ilrksy",
+    "image": "obsidian",
+    "style": {
+      "themeId": "obsidian-noir",
+      "layoutMode": "centered_glass",
+      "cardOpacity": 80,
+      "cardBlur": 16,
+      "borderRadius": 22,
+      "fontFamily": "inter",
+      "usernameEffect": "shimmer",
+      "bgEffect": "none",
+      "cursorEffect": "ring",
+      "overlayEffect": "none"
+    }
+  },
+  {
+    "id": "fe4r",
+    "name": "Milky Way",
+    "color": "#cac2ff",
+    "avatar": "rez",
+    "image": "kyoto",
+    "style": {
+      "themeId": "obsidian-noir",
+      "layoutMode": "centered_glass",
+      "cardOpacity": 85,
+      "cardBlur": 10,
+      "borderRadius": 22,
+      "fontFamily": "inter",
+      "usernameEffect": "shimmer",
+      "bgEffect": "stars",
+      "cursorEffect": "crosshair",
+      "overlayEffect": "scanlines"
+    }
+  }
+]

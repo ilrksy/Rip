@@ -5,18 +5,27 @@ interface AmbientCanvasProps {
   effect: BgEffectId;
   cursorEffect: CursorEffectId;
   accentHex?: string;
+  trailShape?: 'comet' | 'heart' | 'diamond';
 }
 
 export const AmbientCanvas: React.FC<AmbientCanvasProps> = ({
   effect,
   cursorEffect,
   accentHex = '#58a6ff',
+  trailShape,
 }) => {
+  const [reduce, setReduce] = React.useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
+  useEffect(() => {
+    const media = matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReduce(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || (effect === 'none' && cursorEffect === 'none')) return;
+    if (reduce || !canvas || (effect === 'none' && cursorEffect === 'none')) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
@@ -39,7 +48,7 @@ export const AmbientCanvas: React.FC<AmbientCanvasProps> = ({
       effect === 'rain'
         ? 95
         : effect === 'stars'
-          ? 85
+          ? Math.min(780, Math.max(230, Math.floor((width * height) / 1100)))
           : effect === 'constellation'
             ? 56
             : effect === 'embers'
@@ -53,7 +62,12 @@ export const AmbientCanvas: React.FC<AmbientCanvasProps> = ({
     const particles = Array.from({ length: count }, () => ({
       x: Math.random() * (width || 1200),
       y: Math.random() * (height || 800),
-      r: effect === 'fireflies' || effect === 'embers' ? 1.4 + Math.random() * 2.4 : 0.9 + Math.random() * 1.9,
+      r:
+        effect === 'stars'
+          ? 0.32 + Math.random() ** 4 * 1.65
+          : effect === 'fireflies' || effect === 'embers'
+            ? 1.4 + Math.random() * 2.4
+            : 0.9 + Math.random() * 1.9,
       vx:
         effect === 'rain'
           ? -1.1
@@ -78,14 +92,24 @@ export const AmbientCanvas: React.FC<AmbientCanvasProps> = ({
     const matrixChars = '01アイウエオカキクケコABCDEF#$*+';
 
     // Cursor trails & signature .rip falling fairy sparkles
-    const trail: { x: number; y: number; vx: number; vy: number; size: number; life: number; rot: number }[] = [];
+    const trail: {
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      size: number;
+      life: number;
+      rot: number;
+    }[] = [];
     let pointer = { x: -200, y: -200, active: false };
     let smoothRing = { x: -200, y: -200 };
 
     const handleMove = (e: MouseEvent) => {
       const rect = canvas.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
+      if (!rect.width || !rect.height) return;
+      const x = ((e.clientX - rect.left) * width) / rect.width;
+      const y = ((e.clientY - rect.top) * height) / rect.height;
+      if (x < 0 || x > width || y < 0 || y > height) return;
       pointer = { x, y, active: true };
 
       if (cursorEffect === 'sparkles') {
@@ -108,23 +132,41 @@ export const AmbientCanvas: React.FC<AmbientCanvasProps> = ({
     };
 
     if (cursorEffect !== 'none' || effect === 'constellation') {
-      window.addEventListener('mousemove', handleMove, { passive: true });
+      window.addEventListener('pointermove', handleMove, { passive: true });
+      window.addEventListener('pointerdown', handleMove, { passive: true });
     }
 
     const drawStar4 = (x: number, y: number, r: number, rot: number, alpha: number) => {
       ctx.save();
       ctx.translate(x, y);
-      ctx.rotate(rot);
+      if (!trailShape) ctx.rotate(rot);
       ctx.globalAlpha = alpha;
       ctx.fillStyle = '#ffffff';
       ctx.shadowColor = accentHex;
       ctx.shadowBlur = 8;
       ctx.beginPath();
-      for (let i = 0; i < 4; i += 1) {
-        const angle = (i * Math.PI) / 2;
-        ctx.lineTo(Math.cos(angle) * r, Math.sin(angle) * r);
-        ctx.lineTo(Math.cos(angle + Math.PI / 4) * (r * 0.28), Math.sin(angle + Math.PI / 4) * (r * 0.28));
-      }
+      if (trailShape === 'heart') {
+        ctx.scale(r * 1.3, r * 1.3);
+        ctx.moveTo(0, 1);
+        ctx.bezierCurveTo(-2, -0.2, -0.65, -1.65, 0, -0.64);
+        ctx.bezierCurveTo(0.65, -1.65, 2, -0.2, 0, 1);
+      } else if (trailShape === 'diamond') {
+        ctx.moveTo(0, -1.6 * r);
+        ctx.lineTo(r, 0);
+        ctx.lineTo(0, 1.6 * r);
+        ctx.lineTo(-r, 0);
+      } else if (trailShape === 'comet') {
+        ctx.rotate(rot);
+        ctx.ellipse(0, 0, r * 1.3, r * 0.45, 0, 0, Math.PI * 2);
+      } else
+        for (let i = 0; i < 4; i += 1) {
+          const angle = (i * Math.PI) / 2;
+          ctx.lineTo(Math.cos(angle) * r, Math.sin(angle) * r);
+          ctx.lineTo(
+            Math.cos(angle + Math.PI / 4) * (r * 0.28),
+            Math.sin(angle + Math.PI / 4) * (r * 0.28)
+          );
+        }
       ctx.closePath();
       ctx.fill();
       ctx.restore();
@@ -157,8 +199,8 @@ export const AmbientCanvas: React.FC<AmbientCanvasProps> = ({
 
       for (let i = 0; i < particles.length; i += 1) {
         const p = particles[i];
-        p.x += p.vx;
-        p.y += p.vy;
+        p.x += p.vx * (effect === 'stars' ? 0.14 : 1);
+        p.y += p.vy * (effect === 'stars' ? 0.045 : 1);
         p.phase += 0.032;
 
         if (p.y > height + 12) p.y = -12;
@@ -196,7 +238,8 @@ export const AmbientCanvas: React.FC<AmbientCanvasProps> = ({
           ctx.fill();
           ctx.restore();
         } else if (effect === 'stars') {
-          const alpha = 0.16 + 0.62 * (0.5 + 0.5 * Math.sin(p.phase));
+          const alpha = 0.11 + 0.77 * (0.5 + 0.5 * Math.sin(p.phase));
+          if (p.r > 1.1) drawStar4(p.x, p.y, p.r * 3, 0, alpha * 0.8);
           ctx.fillStyle = `rgba(241, 245, 249, ${alpha})`;
           ctx.beginPath();
           ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
@@ -307,17 +350,23 @@ export const AmbientCanvas: React.FC<AmbientCanvasProps> = ({
       animId = window.requestAnimationFrame(tick);
     };
 
-    animId = window.requestAnimationFrame(tick);
+    const observer = new IntersectionObserver(([entry]) => {
+      window.cancelAnimationFrame(animId);
+      if (entry.isIntersecting) animId = window.requestAnimationFrame(tick);
+    });
+    observer.observe(canvas);
     return () => {
+      observer.disconnect();
       window.cancelAnimationFrame(animId);
       window.removeEventListener('resize', resize);
       if (cursorEffect !== 'none' || effect === 'constellation') {
-        window.removeEventListener('mousemove', handleMove);
+        window.removeEventListener('pointermove', handleMove);
+        window.removeEventListener('pointerdown', handleMove);
       }
     };
-  }, [effect, cursorEffect, accentHex]);
+  }, [effect, cursorEffect, accentHex, reduce, trailShape]);
 
-  if (effect === 'none' && cursorEffect === 'none') return null;
+  if (reduce || (effect === 'none' && cursorEffect === 'none')) return null;
 
   return <canvas ref={canvasRef} className="profile-ambient-canvas" aria-hidden="true" />;
 };

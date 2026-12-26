@@ -1,3 +1,7 @@
+import {StoryProfile} from '../story/StoryProfile';
+import {readStory} from '../story/model';
+import { useDiscord } from '../utils/useDiscord';
+import { Instagram, Twitter, Linkedin, Twitch } from 'lucide-react';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Award,
@@ -35,14 +39,12 @@ import {
   Youtube,
 } from 'lucide-react';
 import {
-  addDoc,
   collection,
   deleteDoc,
   doc,
   onSnapshot,
   orderBy,
   query,
-  serverTimestamp,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
 import type { GuestbookEntry, Language, ProfileDoc, ProfileLink } from '../types';
@@ -62,6 +64,7 @@ interface ProfileViewProps {
   lang: Language;
   currentUser: User | null;
   previewMode?: boolean;
+  previewIntro?: boolean;
   onNavigate: (path: string) => void;
   onRequireSignIn: () => Promise<User | null>;
   onToast: (msg: string, type?: 'info' | 'success' | 'error') => void;
@@ -75,8 +78,13 @@ function renderPlatformIcon(platform: string, size = 18) {
       return <Youtube size={size} />;
     case 'spotify':
       return <Music size={size} />;
+    case 'telegram': return <Send size={size}/>;
+    case 'x': return <Twitter size={size}/>;
+    case 'twitch': return <Twitch size={size}/>;
+    case 'linkedin': return <Linkedin size={size}/>;
+    case 'instagram': return <Instagram size={size}/>;
+    case 'tiktok': return <Music size={size}/>;
     case 'discord':
-    case 'telegram':
       return <MessageSquare size={size} />;
     case 'website':
       return <Globe size={size} />;
@@ -179,17 +187,24 @@ function renderSimpleMarkdown(md: string) {
   return blocks;
 }
 
+const emptyNotes:GuestbookEntry[]=[];
 export const ProfileView: React.FC<ProfileViewProps> = ({
   profile,
-  initialGuestbook = [],
+  initialGuestbook = emptyNotes,
   lang,
   currentUser,
   previewMode = false,
+  previewIntro = false,
   onNavigate,
   onRequireSignIn,
   onToast,
 }) => {
-  const [entered, setEntered] = useState(!profile.enterScreenEnabled || previewMode);
+  const story=readStory(profile,previewMode);
+  const skipIntro=!profile.enterScreenEnabled || (previewMode && !(previewIntro && story.enabled));
+  const [entered, setEntered] = useState(skipIntro);
+  const [alias,setAlias]=useState('');
+  const discord=useDiscord(profile.discordPresence, entered&&!previewMode);
+  const {presence, connected, requested}=discord;
   const [veilLeaving, setVeilLeaving] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [volume, setVolume] = useState(0.35);
@@ -197,8 +212,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     const idx = SYNTH_TRACKS.findIndex((t) => t.id === profile.audioTrackId);
     return idx >= 0 ? idx : 0;
   });
-  const [audioProgress, setAudioProgress] = useState(24);
-  const [elapsedSec, setElapsedSec] = useState(5142);
+  const [audioProgress, setAudioProgress] = useState(0);
+  const [elapsedSec, setElapsedSec] = useState(0);
 
   const [kudos, setKudos] = useState(profile.kudos || 0);
   const [starred, setStarred] = useState(false);
@@ -213,14 +228,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   }, [profile.kudos, profile.handle]);
 
   useEffect(() => {
-    if (previewMode) {
-      setEntered(true);
-      setVeilLeaving(false);
-    } else {
-      setEntered(!profile.enterScreenEnabled);
-      setVeilLeaving(false);
-    }
-  }, [profile.handle, profile.enterScreenEnabled, previewMode]);
+    setEntered(skipIntro);
+    setVeilLeaving(false);
+  }, [profile.handle, skipIntro]);
 
   useEffect(() => {
     const idx = SYNTH_TRACKS.findIndex((t) => t.id === profile.audioTrackId);
@@ -256,26 +266,29 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     };
   }, [previewMode, profile.animatedTitle, profile.displayName, profile.handle]);
 
-  // Live ticking Discord elapsed clock & audio progress scrubber
+  useEffect(()=>setGuestbook(initialGuestbook),[profile.handle,initialGuestbook]);
+
+  // Elapsed activity and media progress for the classic player
   useEffect(() => {
+    if(story.enabled||!entered)return;
     const t = window.setInterval(() => {
       setElapsedSec((s) => s + 1);
       if (isPlaying) {
-        setAudioProgress((p) => (p >= 100 ? 0 : p + 0.65));
+        setAudioProgress(audioEngine.progress());
       }
     }, 1000);
     return () => window.clearInterval(t);
-  }, [isPlaying]);
+  }, [isPlaying,story.enabled,entered]);
 
   useEffect(() => {
     return () => {
       audioEngine.stop();
     };
-  }, [profile.handle]);
+  }, [profile.handle,story.enabled]);
 
   // Real-time Firestore listener for profile guestbook subcollection
   useEffect(() => {
-    if (previewMode || !profile.handle) return;
+    if (!entered || previewMode || !profile.handle) return;
     const q = query(
       collection(db, 'profiles', profile.handle, 'guestbook'),
       orderBy('createdAt', 'desc')
@@ -307,7 +320,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       }
     );
     return () => unsub();
-  }, [profile.handle, previewMode]);
+  }, [profile.handle, previewMode,entered]);
 
   const themeMeta = useMemo(
     () => THEMES.find((th) => th.id === profile.themeId) || THEMES[0],
@@ -377,16 +390,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       const resp = await fetch(`/api/profiles/${encodeURIComponent(profile.handle)}/kudos`, {
         method: 'POST',
       });
-      if (resp.ok) {
-        const data = await resp.json();
-        if (typeof data.kudos === 'number') setKudos(data.kudos);
-      }
+      if (!resp.ok) throw Error();
+      const data = await resp.json();
+      if (typeof data.kudos === 'number') setKudos(data.kudos);
       onToast(
         lang === 'ms' ? `Bintang dihantar kepada @${profile.handle}!` : `Starred @${profile.handle}!`,
         'success'
       );
     } catch {
-      // keep optimistic
+      setKudos(v=>Math.max(0,v-1)); setStarred(false);onToast("Unable to send vote","error");
     }
   };
 
@@ -416,21 +428,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       if (!activeUser) return;
     }
 
-    const avatarSafe =
-      activeUser.photoURL && /^https:\/\/[^\s"'()<>]+$/.test(activeUser.photoURL)
-        ? activeUser.photoURL
-        : '/assets/avatar-ilrksy.jpg';
-
     setGbSubmitting(true);
     try {
-      await addDoc(collection(db, 'profiles', profile.handle, 'guestbook'), {
-        handle: profile.handle,
-        authorId: activeUser.uid,
-        authorName: (activeUser.displayName || activeUser.email?.split('@')[0] || 'Pelawat').slice(0, 64),
-        authorAvatar: avatarSafe,
-        message: trimmed,
-        createdAt: serverTimestamp(),
-      });
+      const token = await activeUser.getIdToken();
+      const result=await fetch('/api/profiles/'+profile.handle+'/comments',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({alias,message:trimmed})});
+      if(!result.ok){onToast(result.status===429?'Wait before posting again.':'Unable to post this note.','error');return}
       setGbMessage('');
       onToast(lang === 'ms' ? 'Nota buku pelawat berjaya dihantar!' : 'Guestbook note posted!', 'success');
     } catch (err) {
@@ -466,7 +468,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const nameFx = profile.usernameEffect || 'none';
   const nameFxClass = nameFx !== 'none' ? `fx-${nameFx}` : '';
   const isOwner = Boolean(currentUser && profile.ownerId === currentUser.uid);
-  const tiltOn = profile.tiltEnabled !== false;
+  const tiltOn = profile.tiltEnabled !== false && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const scene = profile.sceneId && profile.sceneId !== 'none' ? profile.sceneId : undefined;
   const uidLabel = `#${String(profile.uidNumber || 104).padStart(4, '0')}`;
 
   const bioLines = useMemo(() => {
@@ -511,15 +514,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     ) : null;
 
   const renderDiscordWidget = () =>
-    profile.discordPresence?.enabled ? (
+    presence?.enabled ? (
       <div className="discord-widget">
         <div className="discord-mini-av">
           <img
             src={profile.avatarUrl || '/assets/avatar-rez.jpg'}
-            alt={profile.discordPresence.username || profile.handle}
+            alt={presence.username || profile.handle}
           />
           <span
-            className={`presence-dot ${profile.discordPresence.status || 'online'}`}
+            className={`presence-dot ${presence.status || 'online'}`}
             style={{
               position: 'absolute',
               right: -2,
@@ -531,10 +534,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <strong style={{ fontSize: '0.84rem', color: 'var(--text-primary)' }}>
-              {profile.discordPresence.activity || 'Visual Studio Code'}
+              {presence.activity || 'Visual Studio Code'}
             </strong>
             <span className="mono" style={{ fontSize: '0.7rem', color: 'var(--emerald)' }}>
-              {formatClock(elapsedSec)} elapsed
+              {connected ? '● Discord' : requested ? 'Manual' : formatClock(elapsedSec) + ' elapsed'}
             </span>
           </div>
           <div
@@ -547,7 +550,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               marginTop: 2,
             }}
           >
-            {profile.discordPresence.details || profile.discordPresence.username}
+            {presence.details || presence.username}
           </div>
         </div>
       </div>
@@ -644,7 +647,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             href={sanitizeHref(link.url)}
             target="_blank"
             rel="noopener noreferrer"
-            className="social-orb"
+            className="social-orb" aria-label={link.label}
             data-label={link.label}
             onClick={() => handleLinkClick(link)}
           >
@@ -717,6 +720,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const renderGuestbookBlock = () => (
     <div style={{ width: '100%' }}>
       {!previewMode && (
+        <><input className="input" style={{marginBottom:8}} aria-label="Public nickname" placeholder={lang==='ms'?'Nama samaran awam (Guest)':'Public nickname (Guest)'} maxLength={32} value={alias} onChange={e=>setAlias(e.target.value)}/>
         <form onSubmit={handleGuestbookSubmit} style={{ display: 'flex', gap: 8 }}>
           <input
             className="input"
@@ -732,7 +736,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <button className="btn btn-primary btn-sm" type="submit" disabled={gbSubmitting}>
             <Send size={13} />
           </button>
-        </form>
+        </form></>
       )}
       <div className="guestbook-list">
         {guestbook.length === 0 ? (
@@ -754,7 +758,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                   <strong style={{ fontSize: '0.8rem' }}>{entry.authorName}</strong>
-                  {currentUser && currentUser.uid === entry.authorId && !previewMode && (
+                  {!previewMode&&<button className="btn btn-sm" onClick={async()=>{
+                    const u=currentUser||await onRequireSignIn();
+                    if(!u)return;
+                    try{const r=await fetch('/api/profiles/'+profile.handle+'/comments/'+encodeURIComponent(entry.id)+'/report',{method:'POST',headers:{Authorization:'Bearer '+await u.getIdToken()}});
+                    onToast(r.ok?'Reported':'Report failed')}catch{onToast('Report failed')}
+                  }}>{lang==='ms'?'Lapor':'Report'}</button>}
+                  {currentUser && (currentUser.uid === entry.authorId||currentUser.uid===profile.ownerId) && !previewMode && (
                     <button
                       className="btn btn-ghost btn-sm"
                       style={{ padding: '2px 5px' }}
@@ -784,7 +794,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           alt={profile.displayName}
           borderId={profile.avatarBorderId || 'classic_ring'}
           size={94}
-          status={profile.discordPresence?.enabled ? profile.discordPresence.status : undefined}
+          status={presence?.enabled ? presence.status : undefined}
         />
         <div style={{ minWidth: 0 }}>
           {renderDisplayName()}
@@ -848,15 +858,19 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     </div>
   );
 
+  if(story.enabled)return <StoryProfile customStyle={safeCustomStyle} key={profile.handle} {...{profile,story,entered,previewMode,lang,discord,kudos,starred,onNavigate,onToast,handleKudos,handleLinkClick}} enter={()=>setEntered(true)} comments={renderGuestbookBlock()}/>;
   return (
     <div
       className={`profile-stage ${fontClass} ${previewMode ? 'preview-embedded' : ''} ${
         !entered && !previewMode ? 'veil-locked' : ''
       }`}
       data-theme={profile.themeId || 'obsidian-noir'}
+      data-filter={profile.overlayEffect}
+      data-scene={scene}
       style={safeCustomStyle}
     >
-      {profile.bannerUrl && (
+      {scene && <div className="scene-window" aria-hidden="true"><div data-art={scene} /></div>}
+      {!scene && profile.bannerUrl && (
         <div
           className="profile-backdrop-img"
           style={{ backgroundImage: `url(${profile.bannerUrl})` }}
@@ -875,8 +889,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       {/* Signature halo.rip Fullscreen Click-to-Enter Veil */}
       {!entered && !previewMode && (
         <div
-          className={`enter-veil ${veilLeaving ? 'leaving' : ''}`}
+          autoFocus className={`enter-veil ${veilLeaving ? 'leaving' : ''}`}
           onClick={handleEnterVeil}
+          onKeyDown={event => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              handleEnterVeil();
+            }
+          }}
           role="button"
           tabIndex={0}
         >
@@ -896,6 +916,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       )}
 
+      <div inert={!entered} style={{display:"contents"}}>
       {/* FLOATING MINIMAL CORNER HUD (Zero SaaS Navbar / Footer clutter!) */}
       <div className="profile-corner-hud">
         <div className="hud-group">
@@ -965,7 +986,46 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         }`}
       >
         {/* LAYOUT 1: CENTERED FROSTED GLASS MONOLITH (Signature halo.rip/rez look!) */}
-        {profile.layoutMode === 'centered_glass' && (
+        {profile.layoutMode === 'centered_glass' && scene && (
+          <div className="scene-stack">
+            <TiltCard className="p-card scene-card" enabled={tiltOn} maxTilt={4}>
+              {scene !== 'onyx' && <div className="scene-banner" data-art={scene}/>}
+              <div className="scene-body">
+                <div className="scene-who">
+                  <AvatarFrame src={profile.avatarUrl} alt={profile.displayName} size={82}
+                    borderId={profile.avatarBorderId || 'classic_ring'} status={presence?.enabled ? presence.status : undefined}/>
+                  <div>
+                    {renderDisplayName()}
+                    <TypewriterBio lines={bioLines}/>
+                  </div>
+                </div>
+                {profile.bio && <p className="scene-bio">{profile.bio}</p>}
+                {renderSocialDock()}
+                <div className="scene-integrations">
+                  {renderDiscordWidget()}
+                  {profile.githubUsername && <a className="scene-github" href={'https://github.com/'+encodeURIComponent(profile.githubUsername)} rel="noopener noreferrer" target="_blank">
+                    <Github size={20}/> @{profile.githubUsername}
+                  </a>}
+                </div>
+                <div className="scene-meta">
+                  <span>@{profile.handle}</span>
+                  {renderBadgeCapsule()}
+                  <button onClick={()=>setDrawerTab(drawerTab==='guestbook'?'github':'guestbook')}
+                    aria-label="Guestbook" aria-expanded={drawerTab==='guestbook'} title="Guestbook"><MessageSquare size={14}/>{guestbook.length}</button>
+                </div>
+              </div>
+            </TiltCard>
+            {renderAudioWidget()}
+            <details className="p-card scene-extra" open={drawerTab==='guestbook'}
+              onToggle={e=>{setDrawerTab(e.currentTarget.open?'guestbook':'github')}}>
+              <summary>{lang==='ms'?'Pautan & buku pelawat':'Links & guestbook'}</summary>
+              {renderLinksCards()}
+              {renderReposCards()}
+              {renderGuestbookBlock()}
+            </details>
+          </div>
+        )}
+        {profile.layoutMode === 'centered_glass' && !scene && (
           <TiltCard className="p-card" enabled={tiltOn} maxTilt={5}>
             {profile.bannerUrl && (
               <div
@@ -979,7 +1039,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 alt={profile.displayName}
                 borderId={profile.avatarBorderId || 'angel_halo'}
                 size={112}
-                status={profile.discordPresence?.enabled ? profile.discordPresence.status : undefined}
+                status={presence?.enabled ? presence.status : undefined}
               />
 
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
@@ -1199,6 +1259,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         )}
       </div>
 
+      </div>
       {shareOpen && (
         <ShareModal
           handle={profile.handle}

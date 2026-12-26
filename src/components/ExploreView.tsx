@@ -26,6 +26,7 @@ import { TypewriterBio } from './TypewriterBio';
 import { audioEngine } from '../utils/audioEngine';
 
 interface ExploreViewProps {
+  templates: React.ReactNode;
   profiles: ProfileDoc[];
   borders: AvatarBorder[];
   lang: Language;
@@ -42,6 +43,7 @@ const CARD_BACKDROPS: Record<string, string> = {
 };
 
 export const ExploreView: React.FC<ExploreViewProps> = ({
+  templates,
   profiles,
   borders,
   lang,
@@ -116,14 +118,13 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
       {/* CENTERED ATMOSPHERIC .RIP HERO */}
       <section className="landing-hero">
         <h1 className="hero-title-center">
-          {lang === 'ms'
-            ? 'Satu pautan. Identiti gelap .rip & gaya GitHub.'
-            : 'Everything you are. One nocturnal link.'}
+          {lang==='ms'?'Satu pautan. ':'Your link. '}
+          <TypewriterBio lines={lang==='ms'?['Cerita anda.','Dunia anda.','Gaya anda.']:['Your story.','Your world.','Your sound.']}/>
         </h1>
         <p className="hero-sub-center">
           {lang === 'ms'
-            ? 'Bina halaman profil rip.ilrksy.com/<nama> dengan kad kaca 3D, 16 bingkai avatar premium beranimasi, 8 tema dinamik, VFX zarah & kursor, audio ambien serta graf aktiviti GitHub.'
-            : 'Craft your rip.ilrksy.com/<handle> profile with 3D frosted glass cards, 16 animated avatar borders, 8 switchable themes, live particle & cursor VFX, ambient synth audio, and GitHub stats.'}
+            ? 'Bina halaman profil rip.ilrksy.com/<nama> dengan kad kaca 3D, pembina bahagian, tema animasi, muzik, anime dan status Discord.'
+            : 'Craft your rip.ilrksy.com/<handle> profile with glass cards, custom sections, synchronized lyrics, anime and live Discord status.'}
         </p>
 
         <form className="claim-bar-center" onSubmit={handleClaimSubmit}>
@@ -145,7 +146,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           <span className="mono" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
             {lang === 'ms' ? 'Cuba langsung:' : 'Live previews:'}
           </span>
-          {['rez', 'ilrksy', 'kuro', 'nova'].map((h) => (
+          {['rez','kuro','kev','777','fe4r','ilrksy','nova'].map((h) => (
             <button key={h} className="btn btn-sm mono" onClick={() => onNavigate(`/${h}`)}>
               /{h}
             </button>
@@ -372,6 +373,7 @@ export const ExploreView: React.FC<ExploreViewProps> = ({
           </div>
         </div>
       </section>
+      {templates}
 
       {/* ANIMATED AVATAR BORDERS SHOWCASE RIBBON */}
       <section>

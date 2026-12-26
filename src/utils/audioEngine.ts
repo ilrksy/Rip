@@ -34,6 +34,11 @@ class AmbientAudioEngine {
     }
   }
 
+  public progress(){
+    const audio=this.customAudio;
+    return audio?.duration ? audio.currentTime/audio.duration*100:0;
+  }
+
   public stop() {
     this.isPlaying = false;
     if (this.timer !== null) {
@@ -61,13 +66,15 @@ class AmbientAudioEngine {
     this.currentTrackId = trackId || 'midnight_rain';
     this.isPlaying = true;
 
-    if (customUrl && /^https:\/\/.+/.test(customUrl.trim())) {
+    if (!customUrl && /^[a-z_]+$/.test(this.currentTrackId))customUrl=location.origin+'/assets/'+this.currentTrackId+'.mp3';
+    if (customUrl && /^https?:\/\/.+/.test(customUrl.trim())) {
       const audio = new Audio(customUrl.trim());
       audio.loop = true;
       audio.volume = this.volume;
       this.customAudio = audio;
       audio.play().catch(() => {
         // Fallback to procedural synth if external URL blocks playback
+        if(this.customAudio!==audio)return;
         this.customAudio = null;
         this.startSynth(this.currentTrackId);
       });
