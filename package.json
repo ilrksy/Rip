@@ -8,9 +8,13 @@
     "build": "vite build",
     "start": "node server.js",
     "typecheck": "tsc --noEmit",
-    "lint:rules": "eslint firestore.rules"
+    "lint:rules": "eslint firestore.rules",
+    "decorations": "node scripts/decorations.mjs",
+    "preview:phone": "node scripts/phone.mjs"
   },
   "dependencies": {
+    "@simplewebauthn/browser": "^13.3.0",
+    "@simplewebauthn/server": "^13.3.3",
     "express": "^4.21.2",
     "firebase-admin": "^13.2.0"
   },
@@ -19,6 +23,7 @@
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "esbuild": "^0.25.12",
     "eslint": "^9.0.0",
     "firebase": "^11.6.0",
     "lucide-react": "^0.487.0",

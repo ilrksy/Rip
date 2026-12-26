@@ -1,3 +1,7 @@
+import { TemplateGallery } from './components/TemplateGallery';
+import { Templates } from './components/Templates';
+import {applyLook} from "./data/gallery";
+import {IdentityMenu,finishDiscord} from './components/IdentityMenu';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ChevronDown,
@@ -10,7 +14,7 @@ import {
   Palette,
   Sliders,
   Sparkles,
-  User as UserIcon,
+  Layers,
 } from 'lucide-react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
@@ -40,7 +44,7 @@ import {
   getStandaloneUrl,
   handleFirestoreError,
   OperationType,
-  signInWithGoogle,
+
   signOutUser,
 } from './firebase';
 import { ExploreView } from './components/ExploreView';
@@ -55,9 +59,9 @@ function createBlankDraft(handle = 'my-profile', user?: User | null): ProfileDoc
   return {
     handle,
     ownerId: user?.uid || '',
-    isPublic: true,
+    isPublic: false,
     uidNumber: 108,
-    displayName: user?.displayName || handle,
+    displayName: handle,
     tagline: 'creative developer & nocturnal ui craft',
     bio: 'mencipta pengalaman web moden, sistem reka bentuk dan identiti unik di bawah rip.ilrksy.com.',
     readmeMarkdown: `### // ${handle}\n- Membina aplikasi dan projek sumber terbuka\n- Sila klik pautan di bawah untuk berhubung`,
@@ -66,7 +70,7 @@ function createBlankDraft(handle = 'my-profile', user?: User | null): ProfileDoc
     githubUsername: '',
     statusEmoji: '✦',
     statusText: 'sedang membina sesuatu yang menarik',
-    avatarUrl: user?.photoURL || '/assets/avatar-ilrksy.jpg',
+    avatarUrl: '/assets/avatar-ilrksy.jpg',
     bannerUrl: '/assets/banner-obsidian.jpg',
     avatarBorderId: 'github_pulse',
     themeId: 'obsidian-noir',
@@ -126,13 +130,24 @@ function createBlankDraft(handle = 'my-profile', user?: User | null): ProfileDoc
 export const App: React.FC = () => {
   const [routePath, setRoutePath] = useState<string>(() => window.location.pathname || '/');
   const [siteTheme, setSiteTheme] = useState<ThemeId>('obsidian-noir');
-  const [lang, setLang] = useState<Language>('ms');
+  const [lang, setLang] = useState<Language>(() => {
+    try {
+      const saved=localStorage.getItem('rip.lang');
+      if (saved==='ms' || saved==='en') return saved;
+    } catch { /* use route default */ }
+    return window.location.pathname.startsWith('/dashboard/templates') ? 'en' : 'ms';
+  });
+  const switchLanguage = () => {
+    const next = lang==='ms'?'en':'ms';
+    setLang(next);
+    try { localStorage.setItem('rip.lang',next); } catch { /* session only */ }
+  };
   const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [domainModalOpen, setDomainModalOpen] = useState(false);
   const [shopInitialBorder, setShopInitialBorder] = useState<string>('angel_halo');
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [authExternalLink, setAuthExternalLink] = useState(false);
+
 
   // Instant 0ms hydration from shared defaults, live-updated immediately by Firestore
   const [borders, setBorders] = useState<AvatarBorder[]>(DEFAULT_BORDERS);
@@ -216,13 +231,14 @@ export const App: React.FC = () => {
 
       setCurrentUser(user);
       if (!user) {
+        setDraft(prev=>prev.ownerId?createBlankDraft():prev);
         setEntitlement(null);
         setOrders([]);
         setUserProfiles([]);
         return;
       }
 
-      setAuthExternalLink(false);
+
 
       try {
         const headers = await getAuthHeaders();
@@ -235,14 +251,11 @@ export const App: React.FC = () => {
             setUserProfiles(initData.userProfiles);
             setDraft((prev) => (prev.ownerId === user.uid ? prev : initData.userProfiles[0]));
           } else {
-            const suggested = (user.email?.split('@')[0] || 'creator')
-              .toLowerCase()
-              .replace(/[^a-z0-9_-]/g, '')
-              .slice(0, 18);
+            const suggested = 'creator-'+crypto.randomUUID().slice(0,6);
             setDraft((prev) =>
               prev.handle === 'my-profile'
                 ? createBlankDraft(suggested || 'creator', user)
-                : { ...prev, ownerId: user.uid, avatarUrl: prev.avatarUrl || user.photoURL || '/assets/avatar-ilrksy.jpg' }
+                : { ...prev, ownerId: user.uid, avatarUrl: prev.avatarUrl || '/assets/avatar-ilrksy.jpg' }
             );
           }
         }
@@ -290,33 +303,18 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  const handleSignIn = useCallback(async (): Promise<User | null> => {
-    const res = await signInWithGoogle();
-    if (res.user) {
-      showToast(
-        lang === 'ms'
-          ? `Selamat datang, ${res.user.displayName || res.user.email}!`
-          : `Welcome, ${res.user.displayName || res.user.email}!`,
-        'success'
-      );
-      return res.user;
-    }
-    if (res.needsExternalBrowser) {
-      setAuthExternalLink(true);
-      showToast(
-        lang === 'ms'
-          ? 'Tetingkap log masuk disekat dalam pratonton terbenam — klik "Open in Browser to Sign In".'
-          : 'Sign-in popup blocked — use "Open in Browser to Sign In".',
-        'error'
-      );
-    } else if (res.errorMessage) {
-      showToast(res.errorMessage, 'error');
-    }
-    return null;
-  }, [lang, showToast]);
-
+  const signInResult = useRef<((u: User|null)=>void)|null>(null);
+  const [accountMenu,openAccount] = useState(false);
+  const handleSignIn=useCallback(()=>new Promise<User|null>(resolve=>{
+    signInResult.current?.(null);
+    signInResult.current=resolve;
+    openAccount(true);
+  }),[]);
+  useEffect(()=>{void finishDiscord().catch(()=>showToast('Discord login failed','error'))},[showToast]);
   const cleanRoute = routePath.replace(/^\/+|\/+$/g, '').toLowerCase();
+  const isGallery = cleanRoute === 'dashboard/templates';
   const isKnownAppPage =
+    isGallery ||
     cleanRoute === '' ||
     cleanRoute === 'explore' ||
     cleanRoute === 'studio' ||
@@ -338,10 +336,12 @@ export const App: React.FC = () => {
 
     // Instant pre-hydration if handle is in local showcase cache so zero blank flash!
     const localHit = publicProfiles.find((p) => p.handle === cleanRoute) || null;
+    setActiveGuestbook([]);
     if (localHit) {
       setActiveProfile(localHit);
       setProfileLoading(false);
     } else {
+      setActiveProfile(null);
       setProfileLoading(true);
     }
     setProfileNotFound(false);
@@ -351,7 +351,7 @@ export const App: React.FC = () => {
         const headers = await getAuthHeaders();
         const resp = await fetch(`/api/profiles/${encodeURIComponent(cleanRoute)}`, { headers });
         if (!resp.ok) {
-          if (!cancelled && !localHit) {
+          if (!cancelled && (!localHit || resp.status===404)) {
             setActiveProfile(null);
             setProfileNotFound(true);
           }
@@ -402,10 +402,17 @@ export const App: React.FC = () => {
     });
   };
 
+  const applyTemplate = (style: import('./data/gallery').Look) => {
+    setDraft(prev => applyLook(prev,style));
+    navigate('/studio');
+    showToast(lang === 'ms' ? 'Templat digunakan pada draf' : 'Template applied to draft', 'success');
+  };
+
   return (
     <div className="app-shell">
+      {accountMenu&&<IdentityMenu user={currentUser} ms={lang==='ms'} done={u=>{signInResult.current?.(u);signInResult.current=null;openAccount(false)}}/>}
       {/* FLOATING GLASS PILL NAVBAR (Hidden on fullscreen /:handle profile routes!) */}
-      {!isStandaloneProfileRoute && (
+      {!isStandaloneProfileRoute && !isGallery && (
         <>
           <div className="floating-nav-wrap">
             <header className="floating-nav">
@@ -430,8 +437,8 @@ export const App: React.FC = () => {
                   >
                     <Compass size={14} /> {t(lang, 'navExplore')}
                   </button>
-                  <button className="nav-btn mono" onClick={() => navigate('/rez')}>
-                    <UserIcon size={14} /> /rez
+                  <button className="nav-btn" onClick={() => navigate('/dashboard/templates')}>
+                    <Layers size={14}/> {lang==='ms'?'Templat':'Templates'}
                   </button>
                   <button
                     className={`nav-btn ${cleanRoute === 'studio' ? 'active' : ''}`}
@@ -457,7 +464,7 @@ export const App: React.FC = () => {
               <div className="topbar-right">
                 <button
                   className="btn btn-sm mono"
-                  onClick={() => setLang((l) => (l === 'ms' ? 'en' : 'ms'))}
+                  onClick={switchLanguage}
                   title="Switch Language"
                 >
                   {lang.toUpperCase()}
@@ -467,6 +474,7 @@ export const App: React.FC = () => {
                   <button
                     className="btn btn-sm"
                     onClick={() => setThemeMenuOpen((o) => !o)}
+                    aria-label={lang==='ms'?'Tema':'Theme'}
                     aria-expanded={themeMenuOpen}
                   >
                     <Palette size={13} />
@@ -507,6 +515,7 @@ export const App: React.FC = () => {
 
                 {currentUser ? (
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <button className="btn btn-sm" onClick={()=>openAccount(true)}>Passkey</button>
                     <button className="user-pill" onClick={() => navigate('/studio')}>
                       <img
                         src={currentUser.photoURL || '/assets/avatar-ilrksy.jpg'}
@@ -539,8 +548,8 @@ export const App: React.FC = () => {
             >
               <Compass size={13} /> {t(lang, 'navExplore')}
             </button>
-            <button className="nav-btn mono" onClick={() => navigate('/rez')}>
-              /rez
+            <button className="nav-btn" onClick={() => navigate('/dashboard/templates')}>
+              <Layers size={13}/> {lang==='ms'?'Templat':'Templates'}
             </button>
             <button
               className={`nav-btn ${cleanRoute === 'studio' ? 'active' : ''}`}
@@ -564,38 +573,13 @@ export const App: React.FC = () => {
         </>
       )}
 
-      {authExternalLink && (
-        <div
-          style={{
-            padding: '10px 24px',
-            background: 'var(--bg-elevated)',
-            borderBottom: '1px solid var(--border-strong)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: 12,
-            fontSize: '0.83rem',
-          }}
-        >
-          <span>
-            {lang === 'ms'
-              ? 'Untuk melengkapkan Google Sign-In, buka halaman ini di tab pelayar penuh:'
-              : 'To complete Google Sign-In, open this page in a standalone browser tab:'}
-          </span>
-          <a
-            href={getStandaloneUrl()}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn btn-primary btn-sm"
-          >
-            <ExternalLink size={13} /> Open in Browser to Sign In
-          </a>
-        </div>
-      )}
-
       <main style={{ flex: 1 }}>
+        {isGallery && <TemplateGallery key={currentUser?.uid || 'guest'}
+          account={currentUser?.uid || 'guest'} draft={draft} lang={lang} navigate={navigate}
+          changeLanguage={switchLanguage} apply={applyTemplate} />}
         {(cleanRoute === '' || cleanRoute === 'explore') && (
           <ExploreView
+            templates={<Templates draft={draft} lang={lang} navigate={navigate} apply={applyTemplate}/>}
             profiles={publicProfiles}
             borders={borders}
             lang={lang}
@@ -688,7 +672,7 @@ export const App: React.FC = () => {
             )}
             {activeProfile && (
               <ProfileView
-                profile={activeProfile}
+                key={activeProfile.handle} profile={activeProfile}
                 initialGuestbook={activeGuestbook}
                 lang={lang}
                 currentUser={currentUser}
@@ -701,7 +685,7 @@ export const App: React.FC = () => {
         )}
       </main>
 
-      {!isStandaloneProfileRoute && (
+      {!isStandaloneProfileRoute && !isGallery && (
         <footer className="site-footer">
           <div className="site-footer-inner">
             <div className="mono">

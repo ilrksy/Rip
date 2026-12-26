@@ -41,26 +41,9 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null
 ): never {
-  const u = auth.currentUser;
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    operationType,
-    path,
-    authInfo: {
-      userId: u?.uid,
-      email: u?.email,
-      emailVerified: u?.emailVerified,
-      isAnonymous: u?.isAnonymous,
-      tenantId: u?.tenantId,
-      providerInfo:
-        u?.providerData?.map((p) => ({
-          providerId: p.providerId,
-          email: p.email,
-        })) || [],
-    },
-  };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  const code = (error as {code?: string})?.code || 'unknown';
+  console.error('Firestore', operationType, code);
+  throw new Error('Firestore '+operationType+' ('+code+')');
 }
 
 export function getStandaloneUrl(): string {

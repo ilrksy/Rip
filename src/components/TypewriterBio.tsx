@@ -7,6 +7,8 @@ interface TypewriterBioProps {
 
 export const TypewriterBio: React.FC<TypewriterBioProps> = ({ lines, className = '' }) => {
   const validLines = lines.filter((l) => l.trim().length > 0);
+  const [reduce,updateReduce]=useState(()=>matchMedia('(prefers-reduced-motion: reduce)').matches);
+  useEffect(()=>{const media=matchMedia('(prefers-reduced-motion: reduce)');const update=()=>updateReduce(media.matches);media.addEventListener('change',update);return()=>media.removeEventListener('change',update)},[]);
   const [lineIndex, setLineIndex] = useState(0);
   const [text, setText] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -21,6 +23,7 @@ export const TypewriterBio: React.FC<TypewriterBioProps> = ({ lines, className =
 
   useEffect(() => {
     if (validLines.length === 0) return;
+    if(reduce){setText(validLines[0]);return}
     const current = validLines[lineIndex % validLines.length];
 
     let delay = deleting ? 28 : 52;
@@ -48,14 +51,14 @@ export const TypewriterBio: React.FC<TypewriterBioProps> = ({ lines, className =
     }, delay);
 
     return () => window.clearTimeout(timer);
-  }, [text, deleting, lineIndex, key]);
+  }, [text, deleting, lineIndex, key, reduce]);
 
   if (validLines.length === 0) return null;
 
   return (
     <span className={`typewriter-bio ${className}`}>
       {text}
-      <span className="typewriter-caret" aria-hidden="true" />
+      {!reduce&&<span className="typewriter-caret" aria-hidden="true" />}
     </span>
   );
 };

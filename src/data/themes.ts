@@ -143,6 +143,10 @@ export interface BadgeMeta {
 }
 
 export const BADGE_CATALOG: Record<string, BadgeMeta> = {
+  owner:{id:'owner',labelMs:'Pemilik',labelEn:'Owner',color:'#fed477',icon:'crown'},
+  staff:{id:'staff',labelMs:'Staf',labelEn:'Staff',color:'#a5b4fc',icon:'shield'},
+  ranking:{id:'ranking',labelMs:'Kedudukan',labelEn:'Ranking',color:'#ffdd99',icon:'award'},
+  booster:{id:'booster',labelMs:'Booster',labelEn:'Booster',color:'#ff89bd',icon:'heart'},
   og_founder: { id: 'og_founder', labelMs: 'OG Pengasas', labelEn: 'OG Founder', color: '#f59e0b', icon: 'crown' },
   pro_verified: { id: 'pro_verified', labelMs: 'Pro Disahkan', labelEn: 'Pro Verified', color: '#58a6ff', icon: 'verified' },
   developer: { id: 'developer', labelMs: 'Pembangun', labelEn: 'Developer', color: '#3fb950', icon: 'code' },

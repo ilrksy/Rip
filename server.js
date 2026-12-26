@@ -1,3 +1,6 @@
+import {mountIdentity} from "./api/identity.js";
+import {mountMedia, throttle} from "./api/media.js";
+import {mountCommunity} from "./api/community.js";
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -736,6 +739,32 @@ const SEED_PROFILES = [
   },
 ];
 
+const templates = JSON.parse(fs.readFileSync(path.join(__dirname, 'src/data/templates.json'), 'utf8'));
+
+async function seedTemplates() {
+  for (const [i, template] of templates.entries()) {
+    if (template.id === 'rez') continue;
+    const ref = db.collection('profiles').doc(template.id);
+    if ((await ref.get()).exists) continue;
+    const base = SEED_PROFILES.find(p => p.handle === ({'777':'nova',kev:'ilrksy',fe4r:'kuro'}[template.id] || 'rez'));
+    const bio = { '777': 'Chasing the last light.', kev: 'Building tools for the open web.', fe4r: 'signal found // access granted' }[template.id];
+    try {
+      await ref.create({
+        ...base, ...template.style, handle: template.id, displayName: template.id,
+        uidNumber: 700 + i, tagline: template.name, bio, readmeMarkdown: bio,
+        avatarUrl: '/assets/avatar-' + template.avatar + '.jpg',
+        bannerUrl: '/assets/banner-' + template.image + '.jpg',
+        enterScreenEnabled: true, enterScreenText: 'enter /' + template.id,
+        discordPresence: {enabled: false}, githubUsername: '', pinnedRepos: [],
+        views: 0, kudos: 0, totalClicks: 0, audioEnabled: false,
+        links: [{id:'home',platform:'website',label:'Rip',url:'https://rip.ilrksy.com'}]
+      });
+    } catch (error) {
+      if (error.code !== 6) throw error; // Another instance created this handle.
+    }
+  }
+}
+
 const SEED_GUESTBOOK = [
   {
     id: 'gb_seed_1',
@@ -819,6 +848,7 @@ async function ensureSeeded() {
         }
         await batch.commit();
       }
+      await seedTemplates();
     } catch (err) {
       seededPromise = null;
       console.error('Seed check error:', err);
@@ -870,6 +900,9 @@ async function requireAuth(req, res, next) {
 
 const app = express();
 app.use(express.json({ limit: '1mb' }));
+mountMedia(app);
+mountIdentity(app,db,adminAuth,requireAuth);
+mountCommunity(app,db,requireAuth);
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'rip.ilrksy.com', timestamp: new Date().toISOString() });
@@ -983,7 +1016,7 @@ app.get('/api/profiles/:handle', async (req, res) => {
   }
 });
 
-app.post('/api/profiles/:handle/kudos', async (req, res) => {
+app.post('/api/profiles/:handle/kudos', throttle(12), async (req, res) => {
   try {
     const handle = String(req.params.handle || '').trim().toLowerCase();
     if (!/^[a-z0-9_-]{2,24}$/.test(handle)) {

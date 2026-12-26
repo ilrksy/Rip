@@ -15,7 +15,7 @@ export type FontFamilyId = 'inter' | 'jetbrains' | 'space' | 'serif';
 export type UsernameEffectId = 'none' | 'sparkle' | 'shimmer' | 'typewriter' | 'glitch' | 'glow_ice' | 'rainbow';
 export type BgEffectId = 'none' | 'stars' | 'snow' | 'rain' | 'fireflies' | 'embers' | 'matrix' | 'constellation';
 export type CursorEffectId = 'none' | 'ring' | 'sparkles' | 'trail' | 'crosshair';
-export type OverlayEffectId = 'none' | 'grain' | 'scanlines' | 'vignette';
+export type OverlayEffectId = 'none' | 'grain' | 'scanlines' | 'vignette' | 'aurora' | 'light_leak' | 'silver';
 
 export interface ProfileLink {
   id: string;
@@ -45,6 +45,7 @@ export interface DiscordPresence {
 }
 
 export interface ProfileDoc {
+  story?: string;
   handle: string;
   ownerId: string;
   isPublic: boolean;
@@ -63,6 +64,7 @@ export interface ProfileDoc {
   avatarBorderId: string;
   themeId: ThemeId;
   layoutMode: LayoutMode;
+  sceneId?: "none" | "maple" | "sky" | "winter" | "onyx" | "fog" | "cloud" | "night" | "roses";
   cardOpacity: number;
   cardBlur: number;
   borderRadius: number;
@@ -136,6 +138,7 @@ export interface SubscriptionPlan {
 }
 
 export interface UserEntitlement {
+  trialUntil?:number;
   ownerId: string;
   coins: number;
   planId: string;

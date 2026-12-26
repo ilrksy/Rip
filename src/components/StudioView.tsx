@@ -1,3 +1,8 @@
+import {Builder} from '../story/Builder';
+import {decode} from '../story/model';
+import {applyLook,visualSettings} from '../data/gallery';
+import { Templates } from './Templates';
+import { detectSocial } from '../utils/social';
 import React, { useMemo, useState } from 'react';
 import {
   BarChart3,
@@ -88,8 +93,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
   onSavedProfile,
   onToast,
 }) => {
-  const [tab, setTab] = useState<'identity' | 'theme' | 'borders' | 'links' | 'audio' | 'analytics'>('identity');
+  const [tab, setTab] = useState<'identity' | 'theme' | 'borders' | 'links' | 'audio' | 'analytics' | 'sections' | 'assets' | 'services'>('identity');
   const [viewport, setViewport] = useState<'desktop' | 'mobile'>('desktop');
+  const full=React.useRef<HTMLDialogElement>(null);
+  const [fullOpen,openFull]=useState(false);
   const [saving, setSaving] = useState(false);
   const [ghImporting, setGhImporting] = useState(false);
   const [skillInput, setSkillInput] = useState('');
@@ -124,10 +131,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
       if (!resp.ok) throw new Error(data.error || 'Import gagal');
       setDraft((prev) => ({
         ...prev,
-        displayName: (data.displayName || prev.displayName).slice(0, 64),
+        displayName: prev.displayName,
         bio: (data.bio || prev.bio).slice(0, 420),
         avatarUrl: data.avatarUrl || prev.avatarUrl,
-        location: (data.location || prev.location).slice(0, 64),
+        location: prev.location,
         company: (data.company || prev.company).slice(0, 64),
         githubUsername: data.githubUsername || prev.githubUsername,
         pinnedRepos:
@@ -164,6 +171,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
       return;
     }
 
+    if((draft.story||'').length>60000||draft.links.length>20||decode(draft.story).projects.split('\n').filter(v=>v.trim()).length>25){
+      onToast('Limit: 20 links, 25 projects and 60,000 characters in sections.','error');return;
+    }
     let user = currentUser;
     if (!user) {
       user = await onRequireSignIn();
@@ -199,7 +209,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       const safeBadges = (draft.badges || [])
         .filter((bid) => unlockedBadgeSet.has(bid))
         .slice(0, 10);
-      const safeCustomCss = activePlan?.customCssAllowed
+      const safeCustomCss = activePlan?.customCssAllowed || (entitlement?.trialUntil||0)>Date.now()
         ? (draft.customCss || '').slice(0, 2000)
         : '';
 
@@ -211,7 +221,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
         return fallback;
       };
 
-      const cleanLinks = (draft.links || []).slice(0, 16).map((l, i) => ({
+      const cleanLinks = (draft.links || []).slice(0, 20).map((l, i) => ({
         id: String(l.id || `lnk_${i}`).slice(0, 32),
         platform: String(l.platform || 'website').slice(0, 24),
         label: String(l.label || 'Link').slice(0, 60),
@@ -223,6 +233,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
       const payload: ProfileDoc = {
         ...draft,
+        story: draft.story?JSON.stringify(decode(draft.story)):'',
         handle: cleanHandle,
         ownerId: user.uid,
         uidNumber: existing?.uidNumber
@@ -284,8 +295,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
       onSavedProfile(localSaved);
       onToast(
         lang === 'ms'
-          ? `Disimpan! Profil anda kini aktif di rip.ilrksy.com/${cleanHandle}`
-          : `Saved! Your profile is now live at rip.ilrksy.com/${cleanHandle}`,
+          ? `Disimpan · ${draft.isPublic?'Awam':'Peribadi'} · /${cleanHandle}`
+          : `Saved · ${draft.isPublic?'Public':'Private'} · /${cleanHandle}`,
         'success'
       );
     } catch (err) {
@@ -300,6 +311,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   };
 
   const addLink = () => {
+    if(draft.links.length>=20){onToast('Maximum 20 links','info');return}
     const next: ProfileLink = {
       id: `lnk_${Date.now()}`,
       platform: 'website',
@@ -307,7 +319,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
       sublabel: 'rip.ilrksy.com',
       url: 'https://rip.ilrksy.com',
     };
-    updateField('links', [...(draft.links || []), next].slice(0, 16));
+    updateField('links', [...(draft.links || []), next].slice(0, 20));
   };
 
   const updateLink = (idx: number, patch: Partial<ProfileLink>) => {
@@ -350,7 +362,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
   };
 
   const exportConfigJson = () => {
-    const blob = new Blob([JSON.stringify(draft, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(visualSettings(draft), null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -366,14 +378,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result || '{}'));
-        setDraft((prev) => ({
-          ...prev,
-          ...parsed,
-          handle: prev.handle,
-          ownerId: prev.ownerId,
-          views: prev.views,
-          kudos: prev.kudos,
-        }));
+        setDraft((prev) => applyLook(prev,visualSettings(parsed)));
         onToast(lang === 'ms' ? 'Konfigurasi tema JSON diimport!' : 'Theme JSON imported!', 'success');
       } catch {
         onToast(lang === 'ms' ? 'Fail JSON tidak sah.' : 'Invalid JSON file.', 'error');
@@ -402,6 +407,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
           </button>
         </div>
 
+        <small style={{padding:'8px 16px',overflowWrap:'anywhere'}}>{draft.isPublic?(lang==='ms'?'Awam':'Public'):(lang==='ms'?'Peribadi':'Private')} · {draft.displayName} {draft.location?' · '+draft.location:''}</small>
         {userProfiles.length > 0 && (
           <div
             style={{
@@ -439,6 +445,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
         <div className="studio-tabs-grid">
           {[
             { id: 'identity', ms: 'Identiti', en: 'Identity' },
+            { id:'sections', ms:'Bahagian', en:'Sections' },
+            { id:'assets', ms:'Aset', en:'Assets' },
+            { id:'services', ms:'Integrasi', en:'Integrations' },
             { id: 'theme', ms: 'Tema & Kad', en: 'Theme' },
             { id: 'borders', ms: 'Bingkai & VFX', en: 'Borders & VFX' },
             { id: 'links', ms: 'Pautan & Repo', en: 'Links & Repo' },
@@ -455,7 +464,8 @@ export const StudioView: React.FC<StudioViewProps> = ({
           ))}
         </div>
 
-        <div className="studio-form-scroll">
+        <div className="studio-form-scroll" key={tab}>
+          {['sections','assets','services'].includes(tab)&&<Builder key={draft.handle} draft={draft} tab={tab} ms={lang==='ms'} trial={entitlement?.trialUntil} patch={v=>setDraft(prev=>({...prev,...v}))}/>}
           {tab === 'identity' && (
             <>
               <div className="field">
@@ -635,6 +645,16 @@ export const StudioView: React.FC<StudioViewProps> = ({
                 />
               </div>
               {draft.discordPresence?.enabled && (
+                <label className="field">
+                  {lang === 'ms' ? 'ID Discord untuk status langsung (pilihan)' : 'Discord ID for live status (optional)'}
+                  <input className="input mono" inputMode="numeric" maxLength={20}
+                    placeholder="Discord User ID"
+                    value={/^\d+$/.test(draft.discordPresence.username) ? draft.discordPresence.username : ''}
+                    onChange={e => updateField('discordPresence', {...draft.discordPresence, username:e.target.value.replace(/\D/g,'')})}/>
+                  <small>{lang === 'ms' ? 'ID awam dikongsi melalui Lanyard. Sertai Lanyard dahulu. Kosongkan untuk mod manual.' : 'Public ID shared through Lanyard. Join Lanyard first. Clear to use manual mode.'}</small>
+                </label>
+              )}
+              {draft.discordPresence?.enabled && (
                 <div className="field-row-2">
                   <div className="field">
                     <label>{lang === 'ms' ? 'Aktiviti' : 'Activity'}</label>
@@ -663,6 +683,22 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
           {tab === 'theme' && (
             <>
+              <button className="btn" onClick={()=>onNavigate('/dashboard/templates')}>
+                {lang==='ms'?'Buka galeri templat':'Browse all templates'}
+              </button>
+              <Templates draft={draft} lang={lang} apply={style => {
+                setDraft(prev => ({...prev,...style}));
+                onToast(lang === 'ms' ? 'Templat digunakan' : 'Template applied', 'success');
+              }}/>
+              <div className="field">
+                <label>{lang==='ms'?'Latar templat':'Template scenery'}</label>
+                <select className="select" value={draft.sceneId || 'none'}
+                  onChange={e=>updateField('sceneId',e.target.value as ProfileDoc['sceneId'])}>
+                  <option value="none">{lang==='ms'?'Guna sepanduk':'Use profile banner'}</option>
+                  <option value="maple">Meee 2</option><option value="sky">light blue</option>
+                  <option value="winter">Yen Template</option><option value="onyx">asad</option>
+                </select>
+              </div>
               <div className="field">
                 <label>{lang === 'ms' ? 'Pilih Tema Warna (8 Pilihan)' : 'Color Theme (8 Curated)'}</label>
                 <div className="mini-card-grid">
@@ -898,6 +934,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
                     <option value="grain">35mm Film Grain</option>
                     <option value="scanlines">CRT Scanlines</option>
                     <option value="vignette">Noir Vignette</option>
+                    <option value="aurora">Polar Aurora</option>
+                    <option value="light_leak">Analog Light Leak</option>
+                    <option value="silver">Silver Monochrome</option>
                     <option value="none">None</option>
                   </select>
                 </div>
@@ -922,14 +961,14 @@ export const StudioView: React.FC<StudioViewProps> = ({
                             onToast(
                               lang === 'ms'
                                 ? `Lencana "${bg.labelMs}" dibuka melalui Pelan Langganan Plus/Pro/OG.`
-                                : `"${bg.labelEn}" unlocks via Plus/Pro/OG subscription plans.`,
+                                : `"${bg.labelEn}" requires an eligible plan or staff assignment.`,
                               'info'
                             );
                             return;
                           }
                           const next = active
                             ? draft.badges.filter((id) => id !== bg.id)
-                            : [...draft.badges, bg.id].slice(0, 8);
+                            : [...draft.badges, bg.id].slice(0, 10);
                           updateField('badges', next);
                         }}
                       >
@@ -979,6 +1018,9 @@ export const StudioView: React.FC<StudioViewProps> = ({
                         <option value="youtube">YouTube</option>
                         <option value="instagram">Instagram</option>
                         <option value="telegram">Telegram</option>
+                        <option value="linkedin">LinkedIn</option>
+                        <option value="twitch">Twitch</option>
+                        <option value="tiktok">TikTok</option>
                         <option value="website">Website</option>
                       </select>
                       <input
@@ -1001,7 +1043,17 @@ export const StudioView: React.FC<StudioViewProps> = ({
                       <input
                         className="input mono"
                         value={link.url}
-                        onChange={(e) => updateLink(idx, { url: e.target.value })}
+                        onChange={(e) => {
+                          const url = e.target.value;
+                          const match = detectSocial(url);
+                          const previous = detectSocial(link.url);
+                          const auto = link.label === 'Pautan Baharu' || link.label === previous?.label;
+                          updateLink(idx, match ? {
+                            url, platform: match.platform,
+                            label: auto ? match.label : link.label,
+                            sublabel: link.sublabel === previous?.sublabel || link.sublabel === 'rip.ilrksy.com' ? match.sublabel : link.sublabel
+                          } : {url});
+                        }}
                         placeholder="https://..."
                       />
                     </div>
@@ -1277,7 +1329,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
               <div className="field">
                 <label>
-                  <span>Custom CSS Variables ({activePlan?.customCssAllowed ? 'Pro Active' : 'Pro+'})</span>
+                  <span>Custom CSS Variables ({activePlan?.customCssAllowed || (entitlement?.trialUntil||0)>Date.now() ? 'Pro Active' : 'Pro+'})</span>
                 </label>
                 <textarea
                   className="textarea mono"
@@ -1290,10 +1342,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
               <div className="field-row-2">
                 <button type="button" className="btn btn-sm" onClick={exportConfigJson}>
-                  <Download size={13} /> {lang === 'ms' ? 'Eksport JSON' : 'Export JSON'}
+                  <Download size={13} /> {lang === 'ms' ? 'Eksport tema JSON' : 'Export theme JSON'}
                 </button>
                 <label className="btn btn-sm" style={{ cursor: 'pointer', margin: 0 }}>
-                  <Upload size={13} /> {lang === 'ms' ? 'Import JSON' : 'Import JSON'}
+                  <Upload size={13} /> {lang === 'ms' ? 'Import theme JSON' : 'Import theme JSON'}
                   <input type="file" accept="application/json" hidden onChange={importConfigJson} />
                 </label>
               </div>
@@ -1302,6 +1354,10 @@ export const StudioView: React.FC<StudioViewProps> = ({
         </div>
       </aside>
 
+      <dialog className="studio-full" ref={full} onClose={()=>openFull(false)}>
+        <button className="btn" onClick={()=>full.current?.close()}>{lang==='ms'?'Tutup':'Close'}</button>
+        {fullOpen&&<ProfileView previewIntro profile={draft} lang={lang} currentUser={currentUser} previewMode onNavigate={onNavigate} onRequireSignIn={onRequireSignIn} onToast={onToast}/>}
+      </dialog>
       <section className="studio-preview-pane">
         <div className="studio-preview-bar">
           <span className="mono" style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
@@ -1309,6 +1365,11 @@ export const StudioView: React.FC<StudioViewProps> = ({
             <strong style={{ color: 'var(--text-primary)' }}>rip.ilrksy.com/{draft.handle || 'anda'}</strong>
           </span>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            {location.protocol !== 'file:' && (
+              <a className="btn btn-sm" href="/preview/rez" target="_blank" rel="noreferrer">
+                {lang === 'ms' ? 'Cuba hiasan' : 'Try decorations'}
+              </a>
+            )}
             <button
               className={`btn btn-sm ${viewport === 'desktop' ? 'btn-primary' : ''}`}
               onClick={() => setViewport('desktop')}
@@ -1323,7 +1384,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
             >
               <Smartphone size={14} />
             </button>
-            <button className="btn btn-sm" onClick={() => onNavigate(`/${draft.handle || 'rez'}`)}>
+            <button className="btn btn-sm" onClick={() => {openFull(true);full.current?.showModal()}}>
               <ExternalLink size={13} /> {lang === 'ms' ? 'Skrin Penuh' : 'Fullscreen'}
             </button>
           </div>
@@ -1331,7 +1392,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
 
         <div className="studio-preview-canvas">
           <div className={`preview-device-frame ${viewport}`}>
-            <ProfileView
+            {!fullOpen&&<ProfileView
               profile={draft}
               lang={lang}
               currentUser={currentUser}
@@ -1339,7 +1400,7 @@ export const StudioView: React.FC<StudioViewProps> = ({
               onNavigate={onNavigate}
               onRequireSignIn={onRequireSignIn}
               onToast={onToast}
-            />
+            />}
           </div>
         </div>
       </section>
